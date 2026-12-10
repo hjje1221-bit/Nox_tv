@@ -1,1 +1,324 @@
 
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NOX_TV 인사관리</title>
+
+<style>
+* { box-sizing:border-box; }
+body {
+  margin:0;
+  background:#09090e;
+  color:white;
+  font-family:Arial,sans-serif;
+}
+header {
+  padding:35px 15px;
+  text-align:center;
+  background:linear-gradient(135deg,#171020,#09090e);
+  border-bottom:1px solid #6337a0;
+}
+header h1 {
+  color:#bd8cff;
+  font-size:36px;
+  margin:0;
+  letter-spacing:4px;
+}
+header p {color:#aaa;font-size:12px;letter-spacing:2px;}
+main {max-width:950px;margin:30px auto;padding:15px;}
+.panel {
+  background:#15141d;
+  border:1px solid #30233f;
+  border-radius:14px;
+  padding:20px;
+  margin-bottom:20px;
+}
+h2 {color:#c69aff;font-size:19px;}
+.stats {
+  display:grid;
+  grid-template-columns:repeat(2,1fr);
+  gap:12px;
+}
+.stat {
+  background:#21192d;
+  padding:18px;
+  border-radius:10px;
+}
+.stat strong {display:block;font-size:26px;color:#d2aaff;}
+.stat span {font-size:12px;color:#aaa;}
+input {
+  width:100%;
+  padding:12px;
+  margin:6px 0;
+  border-radius:8px;
+  border:1px solid #49365f;
+  background:#0d0c12;
+  color:white;
+}
+button {
+  padding:11px 15px;
+  border:0;
+  border-radius:8px;
+  background:#7944b5;
+  color:white;
+  font-weight:bold;
+  cursor:pointer;
+  margin:3px;
+}
+button:hover {background:#9861d3;}
+button.red {background:#8d3048;}
+button.gray {background:#45404d;}
+.member {
+  background:#201b29;
+  padding:15px;
+  border-radius:10px;
+  margin:10px 0;
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:10px;
+  flex-wrap:wrap;
+}
+.member small {color:#aaa;}
+.points {color:#d4a5ff;font-weight:bold;}
+#adminPanel {display:none;}
+#loginPanel {display:none;}
+.hidden {display:none!important;}
+footer {
+  text-align:center;
+  color:#777;
+  padding:25px;
+  font-size:12px;
+}
+</style>
+</head>
+
+<body>
+<header>
+  <h1>NOX_TV</h1>
+  <p>PERSONNEL MANAGEMENT SYSTEM</p>
+</header>
+
+<main>
+  <section class="panel">
+    <h2>인사관리 현황</h2>
+    <div class="stats">
+      <div class="stat">
+        <strong id="memberCount">0</strong>
+        <span>전체 대원</span>
+      </div>
+      <div class="stat">
+        <strong id="totalPoints">0</strong>
+        <span>전체 포인트</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>대원 명단</h2>
+    <div id="memberList">대원 정보를 불러오는 중...</div>
+  </section>
+
+  <section class="panel">
+    <h2>관리자 접속</h2>
+    <button id="loginButton" onclick="showLogin()">관리자 로그인</button>
+    <button id="logoutButton" class="gray hidden" onclick="logout()">로그아웃</button>
+
+    <div id="loginPanel">
+      <input id="email" type="email" placeholder="관리자 이메일">
+      <input id="password" type="password" placeholder="관리자 비밀번호">
+      <button onclick="login()">로그인하기</button>
+      <button class="gray" onclick="hideLogin()">닫기</button>
+      <p id="loginMessage"></p>
+    </div>
+  </section>
+
+  <section class="panel" id="adminPanel">
+    <h2>관리자 전용 메뉴</h2>
+    <h3>대원 추가</h3>
+    <input id="newNickname" placeholder="대원 닉네임">
+    <button onclick="addMember()">대원 추가하기</button>
+
+    <h3>포인트 및 계급 관리</h3>
+    <p style="color:#aaa;font-size:13px">
+      아래 명단에서 포인트를 추가하거나 제거할 수 있어.
+    </p>
+    <div id="adminList"></div>
+  </section>
+</main>
+
+<footer>NOX_TV © Personnel Management System</footer>
+
+<!-- Firebase 연결 -->
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+
+<script>
+// 나중에 Firebase 설정값을 여기에 입력해야 해.
+const firebaseConfig = {
+  apiKey: "여기에_API_KEY",
+  authDomain: "여기에_AUTH_DOMAIN",
+  projectId: "여기에_PROJECT_ID",
+  storageBucket: "여기에_STORAGE_BUCKET",
+  messagingSenderId: "여기에_MESSAGING_SENDER_ID",
+  appId: "여기에_APP_ID"
+};
+
+let db, auth;
+let members = [];
+let ready = false;
+
+try {
+  firebase.initializeApp(firebaseConfig);
+  auth = firebase.auth();
+  db = firebase.firestore();
+  ready = true;
+
+  auth.onAuthStateChanged(user => {
+    document.getElementById("adminPanel").style.display =
+      user ? "block" : "none";
+    document.getElementById("logoutButton").classList.toggle("hidden",!user);
+    document.getElementById("loginButton").classList.toggle("hidden",!!user);
+    if(user) hideLogin();
+    render();
+  });
+
+  db.collection("members").onSnapshot(snapshot => {
+    members = snapshot.docs.map(doc => ({
+      id:doc.id, ...doc.data()
+    }));
+    render();
+  }, error => {
+    document.getElementById("memberList").textContent =
+      "정보를 불러오지 못했습니다. Firebase 설정과 보안 규칙을 확인해 주세요.";
+  });
+
+} catch(error) {
+  document.getElementById("memberList").textContent =
+    "Firebase 설정을 완료하면 대원 명단이 표시됩니다.";
+}
+
+function rank(points) {
+  if(points >= 1000) return "병장";
+  if(points >= 600) return "상병";
+  if(points >= 300) return "일병";
+  if(points >= 100) return "이병";
+  return "훈련병";
+}
+
+function render() {
+  const list = document.getElementById("memberList");
+  const adminList = document.getElementById("adminList");
+
+  document.getElementById("memberCount").textContent = members.length;
+  document.getElementById("totalPoints").textContent =
+    members.reduce((sum,m)=>sum+(Number(m.points)||0),0);
+
+  if(!members.length) {
+    list.textContent = "아직 등록된 대원이 없습니다.";
+    adminList.innerHTML = "";
+    return;
+  }
+
+  list.innerHTML = "";
+  adminList.innerHTML = "";
+
+  members.forEach(m => {
+    const p = Number(m.points)||0;
+    const r = rank(p);
+
+    const card = document.createElement("div");
+    card.className = "member";
+
+    const info = document.createElement("div");
+    const name = document.createElement("strong");
+    name.textContent = m.nickname || "이름 없음";
+    const detail = document.createElement("div");
+    detail.innerHTML = `<small>${r} · </small>`;
+    const points = document.createElement("span");
+    points.className = "points";
+    points.textContent = p + " P";
+    detail.append(points);
+    info.append(name,detail);
+    card.append(info);
+    list.append(card);
+
+    if(auth && auth.currentUser) {
+      const controls = document.createElement("div");
+      const plus = document.createElement("button");
+      plus.textContent = "+100P";
+      plus.onclick = () => changePoints(m.id,100);
+      const minus = document.createElement("button");
+      minus.textContent = "-100P";
+      minus.className = "red";
+      minus.onclick = () => changePoints(m.id,-100);
+      const remove = document.createElement("button");
+      remove.textContent = "삭제";
+      remove.className = "gray";
+      remove.onclick = () => deleteMember(m.id);
+      controls.append(plus,minus,remove);
+      card.append(controls);
+      adminList.append(card.cloneNode(true));
+      const last = adminList.lastChild;
+      last.lastChild.replaceWith(controls);
+    }
+  });
+}
+
+function showLogin() {
+  document.getElementById("loginPanel").style.display="block";
+}
+function hideLogin() {
+  document.getElementById("loginPanel").style.display="none";
+}
+async function login() {
+  if(!ready) return alert("Firebase 설정이 필요합니다.");
+  const email=document.getElementById("email").value;
+  const password=document.getElementById("password").value;
+  try {
+    await auth.signInWithEmailAndPassword(email,password);
+    document.getElementById("loginMessage").textContent="로그인 성공!";
+  } catch(e) {
+    document.getElementById("loginMessage").textContent=
+      "로그인 실패: 이메일 또는 비밀번호를 확인해 주세요.";
+  }
+}
+async function logout() {
+  await auth.signOut();
+}
+async function addMember() {
+  if(!auth.currentUser) return alert("관리자만 가능합니다.");
+  const nickname=document.getElementById("newNickname").value.trim();
+  if(!nickname) return alert("닉네임을 입력해 주세요.");
+  try {
+    await db.collection("members").add({
+      nickname:nickname, points:0, createdAt:firebase.firestore.FieldValue.serverTimestamp()
+    });
+    document.getElementById("newNickname").value="";
+  } catch(e) { alert("추가 실패: 권한을 확인해 주세요."); }
+}
+async function changePoints(id,amount) {
+  if(!auth.currentUser) return alert("관리자만 가능합니다.");
+  const ref=db.collection("members").doc(id);
+  try {
+    await db.runTransaction(async transaction => {
+      const doc=await transaction.get(ref);
+      if(!doc.exists) throw new Error("대원이 없습니다.");
+      const current=Number(doc.data().points)||0;
+      transaction.update(ref,{points:Math.max(0,current+amount)});
+    });
+  } catch(e) { alert("변경 실패: "+e.message); }
+}
+async function deleteMember(id) {
+  if(!auth.currentUser) return alert("관리자만 가능합니다.");
+  if(!confirm("정말 이 대원을 삭제할까요?")) return;
+  try {
+    await db.collection("members").doc(id).delete();
+  } catch(e) { alert("삭제 실패: 권한을 확인해 주세요."); }
+}
+</script>
+</body>
+</html>
